@@ -1,8 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Net.Http;
-using System.Text.RegularExpressions;
-using Moq;
 using Xunit;
 using WikiMCP.Services.Commands;
 
@@ -20,12 +17,6 @@ namespace WikiMCPTests
             return url.StartsWith(BaseUrl, StringComparison.Ordinal);
         }
 
-        // Class-level counters for simulating sequential HTTP calls in tests
-        private static int _callCounter1 = 0;
-        private static int _callCounter2 = 0;
-        private static int _callCounter3 = 0;
-        private static int _callCounter4 = 0;
-
         [Fact]
         public async Task Execute_ValidTitle_ReturnsResult()
         {
@@ -33,16 +24,10 @@ namespace WikiMCPTests
             var validResponse = @"{" +
                 "\"query\":{\"pages\":{\"578169\":{\"title\":\"Albert Einstein\",\"extract\":\"Albert Einstein was a German-born theoretical physicist, widely acknowledged to be one of the greatest and most influential scientists of all time. Best known for his mass-energy equivalence formula E=mc2, which has been called the world's most famous equation. He published its derivation in 1905 as part of his annus mirabilis (miracle year) papers, one of which also introduced the concept of a photon.\",\"fullurl\":\"https://en.wikipedia.org/wiki/Albert_Einstein?action=edit&title=Albert%20Einstein\",\"pageid\":\"578169\"}},\"batchcomplete\":true}}";
 
-            var mockHttpClient = new Mock<HttpClient>(MockBehavior.Loose);
-            // Match on the URL pattern without using It.IsAny<T>() - use positional parameter
-            mockHttpClient.Setup(x => x.GetAsync(It.Is<string>(s => IsWikiApiUrl(s)), 
-                                              It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-                {
-                    Content = new StringContent(validResponse, System.Text.Encoding.UTF8, "application/json")
-                });
+            var factory = new MockHttpClientFactory();
+            factory.SetResponse(BaseUrl, 200,validResponse);
 
-            var command = new LookUpCommand(mockHttpClient.Object);
+            var command = new LookUpCommand(factory.CreateClient("default"));
 
             // Act
             var result = await command.Execute("Albert Einstein");
@@ -55,6 +40,8 @@ namespace WikiMCPTests
         [Fact]
         public async Task Execute_SlugFallback_ReturnsResult()
         {
+            int _callCounter = 0;
+
             // Arrange - 404 for exact title, then success for slug-based lookup
             var firstResponse = @"{" +
                 "\"query\":{\"pages\":{},\"batchcomplete\":true}}";
@@ -62,17 +49,13 @@ namespace WikiMCPTests
             var secondResponse = @"{" +
                 "\"query\":{\"pages\":{\"7593\":{\"title\":\"Harry Potter (character)\",\"slug\":\"harry-potter-character\",\"extract\":\"Harry Potter is a fictional character in the Harry Potter book series written by British author J. K. Rowling. He is the title protagonist of the seven-book series and its film adaptations, as well as the companion books, stories and games set before or during the time of the main story.\",\"fullurl\":\"https://en.wikipedia.org/wiki/Harry_Potter_(character)?action=edit&title=Harry%20Potter%20(character)\",\"pageid\":\"7593\"}},\"batchcomplete\":true}}";
 
-            var mockHttpClient = new Mock<HttpClient>(MockBehavior.Loose);
+            var factory = new MockHttpClientFactory();
             
-            // Use a class-level counter to simulate sequential responses (Moq 4.x compatible)
-            mockHttpClient.Setup(x => x.GetAsync(It.Is<string>(s => IsWikiApiUrl(s)), It.IsAny<CancellationToken>()))
-                .Returns(() => {
-                    var response = (++_callCounter1 <= 1) ? new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(firstResponse, System.Text.Encoding.UTF8, "application/json") } :
-                                                                    new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(secondResponse, System.Text.Encoding.UTF8, "application/json") };
-                    return Task.FromResult(response);
-                });
+            // Setup first call (fails) and second call (succeeds with slug match)
+            factory.SetResponse(BaseUrl + "?titles=Harry+Potter+(character)&action=query&format=json&origin=0", 404, firstResponse);
+            factory.SetResponse(BaseUrl + "?titles=harry-potter-character&action=query&format=json&origin=0", 200, secondResponse);
 
-            var command = new LookUpCommand(mockHttpClient.Object);
+            var command = new LookUpCommand(factory.CreateClient("default"));
 
             // Act - lookup via slug fallback (2 calls: first fails with empty pages, second succeeds)
             var result = await command.Execute("Harry Potter (character)");
@@ -88,16 +71,11 @@ namespace WikiMCPTests
             // Arrange - page not found (empty pages)
             var missingResponse = @"{" +
                 "\"query\":{\"pages\":{},\"batchcomplete\":true}}";
-            
-            var mockHttpClient = new Mock<HttpClient>();
-            mockHttpClient.Setup(x => x.GetAsync(It.Is<string>(s => IsWikiApiUrl(s)), 
-                                              It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-                {
-                    Content = new StringContent(missingResponse, System.Text.Encoding.UTF8, "application/json")
-                });
 
-            var command = new LookUpCommand(mockHttpClient.Object);
+            var factory = new MockHttpClientFactory();
+            factory.SetResponse(BaseUrl, 200, missingResponse);
+
+            var command = new LookUpCommand(factory.CreateClient("default"));
 
             // Act & Assert - returns null when page is not found (no slug fallback match either)
             var result = await command.Execute("Quantum Mechanics");
@@ -113,15 +91,10 @@ namespace WikiMCPTests
             var noExtractResponse = @"{" +
                 "\"query\":{\"pages\":{\"52038\":{\"title\":\"Photosynthesis\",\"fullurl\":\"https://en.wikipedia.org/wiki/Photosynthesis?action=edit&title=Photosynthesis\",\"pageid\":\"52038\"}},\"batchcomplete\":true}}";
 
-            var mockHttpClient = new Mock<HttpClient>();
-            mockHttpClient.Setup(x => x.GetAsync(It.Is<string>(s => IsWikiApiUrl(s)), 
-                                              It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-                {
-                    Content = new StringContent(noExtractResponse, System.Text.Encoding.UTF8, "application/json")
-                });
+            var factory = new MockHttpClientFactory();
+            factory.SetResponse(BaseUrl + "?titles=Photosynthesis&action=query&format=json&origin=0", 200, noExtractResponse);
 
-            var command = new LookUpCommand(mockHttpClient.Object);
+            var command = new LookUpCommand(factory.CreateClient("default"));
 
             // Act
             var result = await command.Execute("Photosynthesis");
@@ -138,15 +111,10 @@ namespace WikiMCPTests
             var emptyExtractResponse = @"{" +
                 "\"query\":{\"pages\":{\"52038\":{\"title\":\"Photosynthesis\",\"extract\":\"\",\"fullurl\":\"https://en.wikipedia.org/wiki/Photosynthesis?action=edit&title=Photosynthesis\",\"pageid\":\"52038\"}},\"batchcomplete\":true}}";
 
-            var mockHttpClient = new Mock<HttpClient>();
-            mockHttpClient.Setup(x => x.GetAsync(It.Is<string>(s => IsWikiApiUrl(s)), 
-                                              It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-                {
-                    Content = new StringContent(emptyExtractResponse, System.Text.Encoding.UTF8, "application/json")
-                });
+            var factory = new MockHttpClientFactory();
+            factory.SetResponse(BaseUrl + "?titles=Photosynthesis&action=query&format=json&origin=0", 200, emptyExtractResponse);
 
-            var command = new LookUpCommand(mockHttpClient.Object);
+            var command = new LookUpCommand(factory.CreateClient("default"));
 
             // Act
             var result = await command.Execute("Photosynthesis");
@@ -163,15 +131,10 @@ namespace WikiMCPTests
             var nonStringExtractResponse = @"{" +
                 "\"query\":{\"pages\":{\"52038\":{\"title\":\"Photosynthesis\",\"extract\":12345,\"fullurl\":\"https://en.wikipedia.org/wiki/Photosynthesis?action=edit&title=Photosynthesis\",\"pageid\":\"52038\"}},\"batchcomplete\":true}}";
 
-            var mockHttpClient = new Mock<HttpClient>();
-            mockHttpClient.Setup(x => x.GetAsync(It.Is<string>(s => IsWikiApiUrl(s)), 
-                                              It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-                {
-                    Content = new StringContent(nonStringExtractResponse, System.Text.Encoding.UTF8, "application/json")
-                });
+            var factory = new MockHttpClientFactory();
+            factory.SetResponse(BaseUrl + "?titles=Photosynthesis&action=query&format=json&origin=0", 200, nonStringExtractResponse);
 
-            var command = new LookUpCommand(mockHttpClient.Object);
+            var command = new LookUpCommand(factory.CreateClient("default"));
 
             // Act
             var result = await command.Execute("Photosynthesis");
@@ -184,6 +147,8 @@ namespace WikiMCPTests
         [Fact]
         public async Task Execute_SpacesInTitle_TrimsAndLooksUp()
         {
+            int _callCounter = 0;
+
             // Arrange - spaces get trimmed, lookup succeeds with slug fallback
             var firstResponse = @"{" +
                 "\"query\":{\"pages\":{},\"batchcomplete\":true}}";
@@ -191,18 +156,16 @@ namespace WikiMCPTests
             var secondResponse = @"{" +
                 "\"query\":{\"pages\":{\"52038\":{\"title\":\"Photosynthesis\",\"slug\":\"photosynthesis\",\"extract\":\"Photosynthesis is the process by which green plants and some other organisms use sunlight to synthesize foods with carbon dioxide and water.\",\"fullurl\":\"https://en.wikipedia.org/wiki/Photosynthesis?action=edit&title=Photosynthesis\",\"pageid\":\"52038\"}},\"batchcomplete\":true}}";
 
-            var mockHttpClient = new Mock<HttpClient>(MockBehavior.Loose);
-            
-            // Use a class-level counter to simulate sequential responses (Moq 4.x compatible)
-            _callCounter3 = 0;
-            mockHttpClient.Setup(x => x.GetAsync(It.Is<string>(s => IsWikiApiUrl(s)), It.IsAny<CancellationToken>()))
-                .Returns(() => {
-                    var response = (++_callCounter3 <= 1) ? new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(firstResponse, System.Text.Encoding.UTF8, "application/json") } :
-                                                                    new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(secondResponse, System.Text.Encoding.UTF8, "application/json") };
-                    return Task.FromResult(response);
-                });
+            var factory = new MockHttpClientFactory();
 
-            var command = new LookUpCommand(mockHttpClient.Object);
+            // First call: exact "  Photosynthesis  " fails (empty pages)
+            factory.SetResponse(BaseUrl + "?titles=%2B%2BPhotosynthesis%2B%2B&action=query&format=json&origin=0", 404, firstResponse);
+            
+            // Second call: trimmed title "Photosynthesis" succeeds with slug match
+            var secondUrl = BaseUrl.Replace("http://", "https://") + "?titles=Photosynthesis&action=query&format=json&origin=0";
+            factory.SetResponse(secondUrl, 200, secondResponse);
+
+            var command = new LookUpCommand(factory.CreateClient("default"));
 
             // Act - title with leading and trailing spaces gets trimmed
             var result = await command.Execute("  Photosynthesis  ");
@@ -215,6 +178,8 @@ namespace WikiMCPTests
         [Fact]
         public async Task Execute_BothExactAndSlugLookupsFail_ReturnsNoResult()
         {
+            int _callCounter = 0;
+
             // Arrange - both exact and slug lookups return empty pages (no match)
             var firstResponse = @"{" +
                 "\"query\":{\"pages\":{},\"batchcomplete\":true}}";
@@ -222,18 +187,13 @@ namespace WikiMCPTests
             var secondResponse = @"{" +
                 "\"query\":{\"pages\":{},\"batchcomplete\":true}}";
 
-            var mockHttpClient = new Mock<HttpClient>(MockBehavior.Loose);
-            
-            // Use a class-level counter to simulate sequential responses (Moq 4.x compatible)
-            _callCounter4 = 0;
-            mockHttpClient.Setup(x => x.GetAsync(It.Is<string>(s => IsWikiApiUrl(s)), It.IsAny<CancellationToken>()))
-                .Returns(() => {
-                    var response = (++_callCounter4 <= 1) ? new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(firstResponse, System.Text.Encoding.UTF8, "application/json") } :
-                                                                    new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(secondResponse, System.Text.Encoding.UTF8, "application/json") };
-                    return Task.FromResult(response);
-                });
+            var factory = new MockHttpClientFactory();
+            factory.SetResponse(BaseUrl, 200, firstResponse);
 
-            var command = new LookUpCommand(mockHttpClient.Object);
+            // Second call also fails (no match found)
+            factory.SetResponse(BaseUrl + "?titles=UnknownPerson12345&action=query&format=json&origin=0", 404, secondResponse);
+
+            var command = new LookUpCommand(factory.CreateClient("default"));
 
             // Act - no match found on either lookup attempt
             var result = await command.Execute("UnknownPerson12345");

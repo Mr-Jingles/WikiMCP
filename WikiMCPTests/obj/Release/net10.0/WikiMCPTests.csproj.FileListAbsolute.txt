@@ -1,7 +1,0 @@
-B:\Projects\WikiMCP\WikiMCPTests\bin\Release\net10.0\.msCoverageSourceRootsMapping_WikiMCPTests
-B:\Projects\WikiMCP\WikiMCPTests\bin\Release\net10.0\CoverletSourceRootsMapping_WikiMCPTests
-B:\Projects\WikiMCP\WikiMCPTests\obj\Release\net10.0\WikiMCPTests.csproj.AssemblyReference.cache
-B:\Projects\WikiMCP\WikiMCPTests\obj\Release\net10.0\WikiMCPTests.GeneratedMSBuildEditorConfig.editorconfig
-B:\Projects\WikiMCP\WikiMCPTests\obj\Release\net10.0\WikiMCPTests.AssemblyInfoInputs.cache
-B:\Projects\WikiMCP\WikiMCPTests\obj\Release\net10.0\WikiMCPTests.AssemblyInfo.cs
-B:\Projects\WikiMCP\WikiMCPTests\obj\Release\net10.0\WikiMCPTests.csproj.CoreCompileInputs.cache

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="WikiMCP/WikiMCP.csproj" />
+  <Project Path="WikiMCPTests/WikiMCPTests.csproj" Id="85bc4aff-5611-44da-8196-1c550ad34133" />
+</Solution>
